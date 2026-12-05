@@ -9,7 +9,7 @@ rtl/      Verilog 設計
 sim/      testbench 與模擬
 quartus/  Quartus 專案
 sw/       軟體
-docs/     提案、報告、AI 使用紀錄
+docs/     提案、簡報、報告
 ```
 
 提案內容見 [docs/proposal.md](docs/proposal.md)。
