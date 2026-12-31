@@ -166,6 +166,9 @@ extern  boolean setsizeneeded;
 extern  int             showMessages;
 void R_ExecuteSetViewSize (void);
 
+#ifndef DE10_PROF
+#define DE10_PROF(slot, call) call
+#endif
 void D_Display (void)
 {
     static  boolean		viewactivestate = false;
@@ -241,7 +244,7 @@ void D_Display (void)
     
     // draw the view directly
     if (gamestate == GS_LEVEL && !automapactive && gametic)
-    	R_RenderPlayerView (&players[displayplayer]);
+    	DE10_PROF(1, R_RenderPlayerView (&players[displayplayer]));
 
     if (gamestate == GS_LEVEL && gametic)
     	HU_Drawer ();
@@ -407,7 +410,7 @@ void doomgeneric_Tick()
     // frame syncronous IO operations
     I_StartFrame ();
 
-    TryRunTics (); // will run at least one tic
+    DE10_PROF(0, TryRunTics ()); // will run at least one tic
 
     S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
 
