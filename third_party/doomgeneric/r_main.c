@@ -860,6 +860,9 @@ void R_SetupFrame (player_t* player)
 //
 // R_RenderView
 //
+#ifndef DE10_PROF
+#define DE10_PROF(slot, call) call
+#endif
 void R_RenderPlayerView (player_t* player)
 {	
     R_SetupFrame (player);
@@ -874,17 +877,17 @@ void R_RenderPlayerView (player_t* player)
     NetUpdate ();
 
     // The head node is the last node output.
-    R_RenderBSPNode (numnodes-1);
+    DE10_PROF(2, R_RenderBSPNode (numnodes-1));
     
     // Check for new console commands.
     NetUpdate ();
     
-    R_DrawPlanes ();
+    DE10_PROF(3, R_DrawPlanes ());
     
     // Check for new console commands.
     NetUpdate ();
     
-    R_DrawMasked ();
+    DE10_PROF(4, R_DrawMasked ());
 
     // Check for new console commands.
     NetUpdate ();				

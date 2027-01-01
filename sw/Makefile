@@ -54,5 +54,15 @@ $(OUT_L1)/doom_pc_det: $(DOOM_OBJ_det) $(OBJROOT)/det/pc_main.o $(OBJROOT)/det/d
 	@mkdir -p $(OUT_L1)
 	$(CC) $(OPT) -Wl,--wrap=I_Error $^ -o $@ -lm
 
+# Interactive virtual-board demo (SDL2 window; not a verification layer).  Needs libsdl2-dev.
+.PHONY: play
+play: $(OUT_L1)/doom_play
+$(OBJROOT)/rt/play_main.o: $(SW_DIR)port/play_main.c $(wildcard $(SW_DIR)port/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_PORT) $(shell sdl2-config --cflags) -c $< -o $@
+$(OUT_L1)/doom_play: $(DOOM_OBJ_rt) $(OBJROOT)/rt/play_main.o $(OBJROOT)/rt/de10_video.o
+	@mkdir -p $(OUT_L1)
+	$(CC) $(OPT) $^ -o $@ -lm $(shell sdl2-config --libs)
+
 clean-pc:
-	rm -rf $(OBJROOT) $(OUT_L1)/doom_pc $(OUT_L1)/doom_pc_det
+	rm -rf $(OBJROOT) $(OUT_L1)/doom_pc $(OUT_L1)/doom_pc_det $(OUT_L1)/doom_play

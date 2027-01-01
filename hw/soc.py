@@ -343,12 +343,12 @@ def run_board(args):
     parser = LiteXArgumentParser(platform=terasic_de10lite.Platform,
                                  description="DE10-Lite DOOM SoC (board)")
     parser.add_target_argument("--sys-clk-freq", default=SYS_CLK_FREQ, type=float)
-    parser.add_target_argument("--sdram-clk-phase", default=90, type=float)
+    parser.add_target_argument("--sdram-clk-phase", default=80, type=float)   # 80: read and write both meet timing at 75 MHz
     parser.add_target_argument("--export-dir", default=os.path.join(ROOT, "build", "l4", "gateware"),
                                help="Copy a self-contained Quartus project (relative paths, .qpf) here.")
     parser.add_target_argument("--compile", action="store_true",
                                help="Run Quartus (default: generate project only).")
-    parser.set_defaults(timer_uptime=True, build=True)
+    parser.set_defaults(timer_uptime=True, build=True, l2_size=16384)   # board: 16 KB L2 (LiteX default 8 KB)
     options = parser.parse_args(args)
     soc_kwargs = parser.soc_argdict
     soc_kwargs["timer_uptime"] = True

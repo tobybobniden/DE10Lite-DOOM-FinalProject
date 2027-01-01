@@ -71,10 +71,17 @@ void DG_SleepMs(uint32_t ms)
 #endif
 }
 
+#ifdef DE10_BENCH
+#include "de10_bench.h"
+#endif
+
 void DG_Init(void)
 {
     int ok = de10_input_init(DG_GetTicksMs());
     printf("input: ADXL345 %s\n", ok ? "found (tilt enabled)" : "absent (KEY/SW only)");
+#ifdef DE10_BENCH
+    de10_bench();
+#endif
 }
 void DG_SetWindowTitle(const char *title) { (void)title; }
 int DG_GetKey(int *pressed, unsigned char *key)
@@ -89,6 +96,85 @@ int DG_GetKey(int *pressed, unsigned char *key)
  * I_FinishUpdate in i_video_de10.c) plus the hardware palette written by I_SetPalette.  No RGB565 conversion and no
  * L2 flush are needed any more (the former flush_l2_cache() pushed the write-back L2 out to SDRAM for the VGA DMA). */
 extern uint8_t de10_palette_rgb[768];
+
+/* ---- snapshot for tools/mirror.py ------------------------------------------------- */
+
+#define MIRROR_REQUEST ((volatile uint32_t *)(uintptr_t)DE10_FW_MIRROR_ADDR)
+
+static uint32_t g_mirror_copy_cycles __attribute__((unused));   /* cost of the last mirror snapshot */
+
+static void copy_frame_for_mirror(void)
+{
+    /* The host writes SDRAM behind the D$ back: flush it (VexRiscv instruction) before reading the request word. */
+    __asm__ volatile (".word 0x500F\n nop\n nop\n nop\n nop\n nop" ::: "memory");
+    if (MIRROR_REQUEST[0] != 1u) return;
+#ifdef DE10_PROFILE
+    g_mirror_copy_cycles = de10_prof_now();
+#endif
+    memcpy((void *)(uintptr_t)(DE10_FW_MIRROR_ADDR + 16u), I_VideoBuffer, DE10_SOURCE_WIDTH * DE10_SOURCE_HEIGHT);
+    __asm__ volatile ("" ::: "memory");
+    MIRROR_REQUEST[0] = 2u;
+#ifdef DE10_PROFILE
+    g_mirror_copy_cycles = de10_prof_now() - g_mirror_copy_cycles;
+#endif
+}
+
+extern uint32_t de10_wait_cycles, de10_copy_cycles;
+
+#if defined(DE10_PROFILE) && defined(DE10_RECORD)
+uint32_t de10_prof[DE10_PROF_SLOTS];
+
+/* Play recording, one 8-word entry per frame: end time, gametic, game logic, 3D view, input bits, tilt x|y,
+ * tilt directions, mirror snapshot cycles.  60000 frames (about half an hour).  Read by tools/l5_record.py. */
+#define DE10_RECORD_N 60000u
+static void record_frame_timing(void)
+{
+    volatile uint32_t *log_header = (volatile uint32_t *)(uintptr_t)DE10_FW_PERF_ADDR;
+    volatile uint32_t *log_entry = log_header + 1 + 8u * ((g_frames_drawn - 1u) % DE10_RECORD_N);
+    int x, y, x_direction, y_direction, i;
+    de10_input_tilt(&x, &y, &x_direction, &y_direction);
+    log_entry[0] = de10_prof_now();
+    log_entry[1] = (uint32_t)gametic;
+    log_entry[2] = de10_prof[0];
+    log_entry[3] = de10_prof[1];
+    log_entry[4] = de10_input_bits();
+    log_entry[5] = ((uint32_t)x & 0xFFFFu) | ((uint32_t)y << 16);
+    log_entry[6] = (uint32_t)(x_direction + 1) | (uint32_t)(y_direction + 1) << 4;
+    log_entry[7] = g_mirror_copy_cycles;
+    g_mirror_copy_cycles = 0;
+    for (i = 0; i < DE10_PROF_SLOTS; i++) de10_prof[i] = 0;
+    log_header[0] = g_frames_drawn;
+}
+#elif defined(DE10_PROFILE)
+uint32_t de10_prof[DE10_PROF_SLOTS];
+
+/* One 8-word entry per frame: end time, gametic, the DE10_PROF slots, vblank wait.  Read by tools/l5_prof.py. */
+static void record_frame_timing(void)
+{
+    volatile uint32_t *log_header = (volatile uint32_t *)(uintptr_t)DE10_FW_PERF_ADDR;
+    volatile uint32_t *log_entry = log_header + 1 + 8u * ((g_frames_drawn - 1u) % DE10_FW_PERF_ENTRIES);
+    int i;
+    log_entry[0] = de10_prof_now();
+    log_entry[1] = (uint32_t)gametic;
+    for (i = 0; i < DE10_PROF_SLOTS; i++) {
+        log_entry[2 + i] = de10_prof[i];
+        de10_prof[i] = 0;
+    }
+    log_entry[7] = de10_wait_cycles;
+    log_header[0] = g_frames_drawn;
+}
+#else
+static void record_frame_timing(void)
+{
+    volatile uint32_t *log_header = (volatile uint32_t *)(uintptr_t)DE10_FW_PERF_ADDR;
+    volatile uint32_t *log_entry = log_header + 1 + 3u * ((g_frames_drawn - 1u) % DE10_FW_PERF_ENTRIES);
+    REG32(CSR_TIMER0_UPTIME_LATCH) = 1;
+    log_entry[0] = REG32(CSR_TIMER0_UPTIME_CYCLES_LO);
+    log_entry[1] = de10_wait_cycles;
+    log_entry[2] = de10_copy_cycles;
+    log_header[0] = g_frames_drawn;
+}
+#endif
 
 /* ---- LED dot matrices: left = health, right = ammo of the weapon in hand ------------- */
 
@@ -138,7 +224,9 @@ void DG_DrawFrame(void)
     FRAME_INFO[3] = (uint32_t)gametic;
     __asm__ volatile ("" ::: "memory");        /* all VRAM stores precede the marker */
     REG32(CSR_CTRL_SCRATCH) = g_frames_drawn;          /* frame boundary marker */
+    record_frame_timing();
     update_status_matrices();
+    copy_frame_for_mirror();
     de10_input_frame();                         /* one ADXL345 read per frame (after the marker: not in the frame cost) */
 }
 
